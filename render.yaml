@@ -1,7 +1,7 @@
 # The online version: plain files, with StockX running in each visitor's browser. No keys or secrets are needed.
 services:
   - type: web
-    name: stockx-demo
+    name: stockx-app
     runtime: static
     buildCommand: python3 -m unittest && python3 -m stockx.bundle dist
     staticPublishPath: ./dist

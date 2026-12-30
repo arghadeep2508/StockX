@@ -56,6 +56,8 @@ It sends your idea and the current made-up prices, nothing else. The model, Clau
 
 ## The online version
 
+Try it at https://stockx-app.onrender.com.
+
 Online, StockX runs inside each visitor's browser: the same Python code, run by [Pyodide](https://pyodide.org). No server has to stay awake, and each visitor's rules and trades stay in their own browser. The first visit downloads about 6 MB. Linking a broker is switched off online.
 
 `render.yaml` sets it up as a free static site on [Render](https://render.com). For any other host, run `python -m stockx.bundle dist` and publish the `dist` folder.
