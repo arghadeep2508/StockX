@@ -10,7 +10,7 @@ Write a trading rule in plain words, blocks or Python. Test it on past prices, t
 2. Double-click `start.bat`. On Mac or Linux, run `python3 run.py`.
 3. Your browser opens at http://127.0.0.1:8000. Keep the black window open while you use StockX.
 
-There is nothing else to install. Your rules, trades and limits are saved in the `data` folder. The practice day moves only while a StockX page is open. If you close StockX in the middle of a day, that day's open trades are dropped and the next day starts.
+There is nothing else to install. Your rules, trades and limits are saved in the `data` folder. The practice day moves only while a StockX page is open. If you close StockX in the middle of a day, it carries on from there next time.
 
 ## What works
 
@@ -54,11 +54,11 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 It sends your idea and the current made-up prices, nothing else. The model, Claude Opus 5.6, needs 30-day data retention on your account. If it declines a request, the API may answer with another Claude model.
 
-## Put the demo online
+## The online version
 
-`render.yaml` is ready for [Render](https://render.com): choose New, then Blueprint, and pick this repository. Each visitor gets their own private practice desk, kept in memory and cleared after two hours away or when the site restarts. Linking a broker is switched off online.
+Online, StockX runs inside each visitor's browser: the same Python code, run by [Pyodide](https://pyodide.org). No server has to stay awake, and each visitor's rules and trades stay in their own browser. The first visit downloads about 6 MB. Linking a broker is switched off online.
 
-StockX keeps a trading day running in memory, so it needs a host that runs one lasting program. Vercel runs short separate functions, so a visitor's day could vanish between clicks.
+`render.yaml` sets it up as a free static site on [Render](https://render.com). For any other host, run `python -m stockx.bundle dist` and publish the `dist` folder.
 
 ## Rules it follows
 
@@ -66,4 +66,4 @@ Own account only. StockX never holds or pools anyone's money. Offering algos to 
 
 ## For developers
 
-`python -m unittest` runs the tests. `stockx/risk.py` holds the safety checks, `stockx/desk.py` the practice day, `stockx/backtest.py` the backtest and `web/` the screens. Fonts are Anek Latin and Gloock, under the SIL Open Font License.
+`python -m unittest` runs the tests. `stockx/risk.py` holds the safety checks, `stockx/desk.py` the practice day, `stockx/backtest.py` the backtest, `stockx/app.py` ties them together and `web/` holds the screens. Fonts are Anek Latin and Gloock, under the SIL Open Font License. `web/pyodide/` is Pyodide 314.0.8, unchanged apart from a removed source map line, under the Mozilla Public License 2.0.

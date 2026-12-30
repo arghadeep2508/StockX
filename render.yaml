@@ -1,15 +1,7 @@
-# Puts the practice-money demo online with Render. No keys or secrets are needed.
+# The online version: plain files, with StockX running in each visitor's browser. No keys or secrets are needed.
 services:
   - type: web
     name: stockx-demo
-    runtime: python
-    plan: free
-    region: singapore
-    buildCommand: python -m unittest
-    startCommand: python run.py
-    healthCheckPath: /healthz
-    envVars:
-      - key: STOCKX_ONLINE
-        value: "1"
-      - key: PYTHON_VERSION
-        value: 3.13.5
+    runtime: static
+    buildCommand: python3 -m unittest && python3 -m stockx.bundle dist
+    staticPublishPath: ./dist

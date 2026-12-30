@@ -240,7 +240,7 @@ class DeskTests(unittest.TestCase):
     def test_kill_survives_a_restart(self):
         store = MemoryStore()
         desk([100], Always(), store=store).kill()
-        d = desk([100], Always(), store=store)
+        d = Desk(FlatMarket([100]), store, {"code:t:0": Always()}, now=lambda: 0)
         ticks(d, 12)
         self.assertTrue(d.killed)
         self.assertEqual(d.positions, {})
@@ -327,7 +327,35 @@ class DeskTests(unittest.TestCase):
             self.assertFalse(d.on[sid])
             d2 = Desk(MARKET, store, now=lambda: 0)
             self.assertEqual(d2.rules, d.rules)
-            self.assertGreater(d2.day_no, d.day_no)
+            self.assertEqual((d2.day_no, d2.run), (d.day_no, d.run))
+
+    def test_a_day_carries_on_after_a_restart(self):
+        """Stopping and starting at any moment must give the same day as never stopping."""
+        plain, store, checked = Desk(MARKET, MemoryStore(), now=lambda: 0), MemoryStore(), 0
+        d = Desk(MARKET, store, now=lambda: 0)
+        for _ in range(4):
+            n = 0
+            while not plain.over:
+                plain._tick()
+                d._tick()
+                n += 1
+                if n % 7 == 0:
+                    d.save()
+                    checked += bool(d.positions or d.queue)
+                    d = Desk(MARKET, store, now=lambda: 0)
+            self.assertEqual((d.orders, d.trades, d.curve, d.over), (plain.orders, plain.trades, plain.curve, True))
+            plain.new_day()
+            d.new_day()
+        self.assertGreater(checked, 10)
+
+    def test_restart_cannot_undo_the_loss_cap(self):
+        store = MemoryStore()
+        d = desk([100, 100, 80], Always(qty=2000), Always("INFY", qty=2000), store=store)
+        ticks(d, 4 * 30)
+        d.set_limits({"cap": 20000})
+        d2 = Desk(d.market, store, d.coded, now=lambda: 0)
+        self.assertTrue(d2.capped)
+        self.assertEqual(d2.limits.active["cap"], 10000)
 
     def test_damaged_file_is_kept_aside(self):
         with tempfile.TemporaryDirectory() as tmp:

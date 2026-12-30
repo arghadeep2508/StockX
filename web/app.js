@@ -26,6 +26,7 @@ function toast(text) {
 }
 async function api(path, body) {
   let r;
+  if (window.stockxInBrowser) return window.stockxInBrowser(path, body);  // online: see browser.js
   try {
     r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   } catch { throw new Error('StockX is not answering. Check that its window is still open.'); }
@@ -71,7 +72,7 @@ async function refresh() {
     } else draw();
     if ($('offline')) put('bar', '');
   } catch (e) {
-    if (!S) $('main').innerHTML = '<h1>StockX is starting</h1>';
+    if (!S && !window.stockxInBrowser) $('main').innerHTML = '<h1>StockX is starting</h1>';
     put('bar', `<div class="note" id="offline" role="alert"><div><strong>Not connected.</strong> ${esc(e.message)}</div></div>`);
   }
 }
@@ -85,7 +86,7 @@ function shell() {
   put('bar', S.killed ? '<div class="note" role="status"><div><strong>All trading is stopped.</strong> No strategy can place an order until you press Resume trading.</div></div>'
     : asking ? `<div class="note" role="alertdialog" aria-label="Confirm kill switch"><div><strong>Stop everything now?</strong><br>This pauses ${on === 1 ? 'your 1 running strategy' : `all ${on} running strategies`}, cancels waiting orders and closes ${S.positions.length ? `your ${plural(S.positions.length, 'open position')}` : 'any open positions'} at the market price.</div><button class="btn kill" data-act="kill" data-k="yes">Yes, stop everything</button><button class="btn" data-act="keep">Keep trading</button></div>`
       : S.capped ? `<div class="note" role="status"><div><strong>Your daily loss cap was reached.</strong> StockX closed everything. Trading starts again on the next day.</div></div>` : '');
-  put('clock', `<span><b>${S.online ? 'Online demo' : 'Practice day'}</b> ${day(S.date)}, ${S.time}</span><span class="mute">${S.online ? 'Made-up prices, practice money. Your desk clears after two hours away.' : 'Made-up prices and practice money. No real orders.'}</span>
+  put('clock', `<span><b>${S.online ? 'Online demo' : 'Practice day'}</b> ${day(S.date)}, ${S.time}</span><span class="mute">${S.online ? 'Made-up prices, practice money. Your rules and trades are saved in this browser.' : 'Made-up prices and practice money. No real orders.'}</span>
     ${S.over ? '' : `<button data-act="pause" data-k="pause">${S.playing ? 'Pause' : 'Play'}</button>`}<label><span class="hide">Speed</span><select data-act="speed" data-k="speed">${[['slow', 'Slow'], ['normal', 'Normal speed'], ['fast', 'Fast']].map(([v, n]) => `<option value="${v}"${S.speed === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
     <button data-act="new-day" data-k="new-day">${S.over ? 'Start the next day' : 'Skip to next day'}</button>`);
   put('foot', `Practice trades on made-up prices. They are not real and not advice.${S.problems.length ? ` <span class="err">Problem loading: ${esc(S.problems.join(' | '))}</span>` : ''}`);
@@ -312,7 +313,7 @@ const back = {
 // ---- orders ------------------------------------------------------------------
 const MARK = { Done: '●', Waiting: '○', Blocked: '■', Cancelled: '–' };
 const orders = {
-  shell: () => `<div class="bar" style="align-items:end"><div><h1>Today's orders</h1><p class="mute big" style="margin-top:8px">Pick any order to see why it was sent, or why it was stopped.</p></div><a class="btn" href="/api/trades.csv" download>Download all trades</a></div><div class="btns pills" role="group" aria-label="Filter orders" id="pills"></div><div class="row" style="align-items:flex-start" id="obox"></div>`,
+  shell: () => `<div class="bar" style="align-items:end"><div><h1>Today's orders</h1><p class="mute big" style="margin-top:8px">Pick any order to see why it was sent, or why it was stopped.</p></div><button class="btn" data-act="download">Download all trades</button></div><div class="btns pills" role="group" aria-label="Filter orders" id="pills"></div><div class="row" style="align-items:flex-start" id="obox"></div>`,
   draw() {
     const all = S.orders, count = (f) => all.filter((o) => f === 'All' || o.status === f).length;
     put('pills', ['All', ...Object.keys(MARK)].map((f) => `<button data-act="filter" data-v="${f}" data-k="${f}" aria-pressed="${f === filter}">${f} ${count(f)}</button>`).join(''));
@@ -402,6 +403,15 @@ const ACT = {
     if (await send('delete', { id: ed.id }, 'Deleted.')) { if (btId === ed.id) { bt = null; btId = null; } ed = null; $('editor').innerHTML = $('editor').last = ''; if (S.strategies[0]) openRule(S.strategies[0].id); else openRule(null); }
   },
   filter(d) { filter = d.v; picked = null; orders.draw(); },
+  async download() {
+    try {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + (await api('trades')).csv], { type: 'text/csv' }));
+      a.download = 'stockx-practice-trades.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { toast(e.message); }
+  },
   pick(d) { picked = +d.id; orders.draw(); },
   async 'save-limits'() { if (await send('limits', lim, 'Limits saved.')) { brk.prep(); for (const [k] of LIMITS) $('l-' + k).value = lim[k]; brk.draw(); } },
   async unlink() { if (await send('zerodha/forget', {}, 'Zerodha is unlinked and its codes are deleted from this computer.')) loadBroker(); },

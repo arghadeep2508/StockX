@@ -54,7 +54,7 @@ class Desk:
         self.last = min(len(market.days(s)) for s in market.stocks()) - 1
         self.day_no = saved.get("day_no", self.first - 1)
         self.playing = True
-        self._start_day()
+        self._start_day(saved.get("today"))
         while self.i < head_start and not self.over:
             self._tick()
         self.save()
@@ -63,7 +63,22 @@ class Desk:
     def save(self):
         self.store.save({"limits": self.limits.active, "pending": self.limits.pending, "rules": self.rules, "on": self.on,
                          "next_id": self.next_id, "trades": self.trades[-500:], "killed": self.killed, "speed": self.speed,
-                         "day_no": self.day_no, "run": self.run, "end": self.market.end.isoformat()})
+                         "day_no": self.day_no, "run": self.run, "end": self.market.end.isoformat(), "today": self._today()})
+
+    def _today(self):
+        """The unfinished day, so closing StockX or reloading the page doesn't lose it. Orders are stored once, by id."""
+        return {"i": self.i, "k": self.k, "prices": self.prices, "orders": self.orders, "bought": sorted(self.bought), "realised": self.realised,
+                "capped": self.capped, "over": self.over, "oid": self.oid, "curve": self.curve,
+                "positions": [{**p, "exits": [o["id"] for o in p["exits"]]} for p in self.positions.values()],
+                "queue": [{**q, "order": q["order"]["id"]} for q in self.queue]}
+
+    def _restore(self, d):
+        by_id = {o["id"]: o for o in d["orders"]}
+        for k in ("i", "k", "prices", "orders", "realised", "capped", "over", "oid", "curve"):
+            setattr(self, k, d[k])
+        self.bought = set(d["bought"])
+        self.positions = {p["stock"]: {**p, "exits": [by_id[i] for i in p["exits"]]} for p in d["positions"]}
+        self.queue = [{**q, "order": by_id[q["order"]]} for q in d["queue"]]
 
     # ---- strategies -------------------------------------------------------------
     def _add(self, rule):
@@ -116,9 +131,11 @@ class Desk:
             self.save()
 
     # ---- the day ----------------------------------------------------------------
-    def _start_day(self):
-        self.day_no += 1
-        self.run += 1
+    def _start_day(self, unfinished=None):
+        """Begin the next day, or carry on with one that was saved."""
+        if not unfinished:
+            self.day_no += 1
+            self.run += 1
         if self.day_no > self.last:
             self.day_no = self.first
         self.i, self.k = 0, 0
@@ -133,7 +150,10 @@ class Desk:
         self.positions, self.orders, self.queue, self.bought = {}, [], [], set()
         self.realised, self.capped, self.over, self.oid = 0.0, False, False, 0
         self.curve = [0]
-        self.limits.new_day()
+        if unfinished:
+            self._restore(unfinished)
+        else:
+            self.limits.new_day()
         self.throttle = Throttle(now=self._market_seconds)
         self._last = self.now()
 
@@ -224,7 +244,7 @@ class Desk:
         self.curve.append(round(self.pnl(), 2))
         if last:
             self.over = True
-            self.save()
+        self.save()
 
     # ---- orders -----------------------------------------------------------------
     def _order(self, stock, side, qty, price, status, by, sid, why, means, kind="market"):

@@ -1,16 +1,21 @@
 import hashlib
 import http.client
+import io
 import json
 import sys
 import tempfile
 import threading
 import types
 import unittest
+import zipfile
+from pathlib import Path
 from unittest import mock
 
 from stockx import ideas
 from stockx.rules import RuleError
-from stockx.server import App, make_server
+from stockx import bundle
+from stockx.app import App
+from stockx.server import make_server
 from stockx.store import MemoryStore
 from stockx.zerodha import Zerodha, ZerodhaError
 
@@ -24,7 +29,7 @@ class Web(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         with mock.patch.object(ideas, "claude_ready", return_value=False):
-            cls.app = App(cls.tmp.name, cls.online)
+            cls.app = None if cls.online else App(cls.tmp.name)
         cls.server = make_server(cls.app, "127.0.0.1", 0)
         cls.port = cls.server.server_address[1]
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -42,7 +47,7 @@ class Web(unittest.TestCase):
         r = c.getresponse()
         raw = r.read()
         c.close()
-        self.cookie = r.headers.get("Set-Cookie")
+        self.headers = r.headers
         return r.status, json.loads(raw) if r.headers["Content-Type"].startswith("application/json") else raw
 
 
@@ -86,30 +91,43 @@ class Local(Web):
     def test_download_guards_against_formulas(self):
         self.app.desk.trades.append({"day": "d", "run": 0, "sid": "x", "by": "=1+1", "stock": "ITC", "qty": 1, "buy": 1, "sell": 1, "in": "", "out": "",
                                      "why": "", "gross": 0, "cost": 0, "net": 0})
-        self.assertIn(b"'=1+1", self.ask("GET", "/api/trades.csv")[1])
+        self.assertIn("'=1+1", self.ask("GET", "/api/trades")[1]["csv"])
 
 
 class Online(Web):
     online = True
 
-    def test_each_visitor_has_a_private_desk(self):
-        self.ask("GET", "/api/state")
-        a = self.cookie.split(";")[0]
-        self.assertIn("HttpOnly", self.cookie)
-        self.ask("GET", "/api/state")
-        b = self.cookie.split(";")[0]
-        self.assertNotEqual(a, b)
-        self.ask("POST", "/api/kill", {}, Cookie=a)
-        self.assertTrue(self.ask("GET", "/api/state", Cookie=a)[1]["killed"])
-        self.assertFalse(self.ask("GET", "/api/state", Cookie=b)[1]["killed"])
+    def test_only_hands_out_files(self):
+        code, page = self.ask("GET", "/", Host="stockx.example")
+        self.assertEqual(code, 200)
+        self.assertLess(page.index(b"browser.js"), page.index(b"app.js"))
+        self.assertIn("wasm-unsafe-eval", self.headers["Content-Security-Policy"])
+        self.assertEqual(self.ask("GET", "/pyodide/pyodide.asm.wasm")[0], 200)
+        self.assertEqual(self.headers["Content-Type"], "application/wasm")
+        for path in ("/api/state", "/api/zerodha", "/../run.py", "/data/desk.json"):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+        self.assertEqual(self.ask("POST", "/api/kill", {})[0], 404)
 
-    def test_broker_linking_is_off(self):
-        self.assertEqual(self.ask("GET", "/api/zerodha")[1], {"state": "online"})
-        self.assertEqual(self.ask("POST", "/api/zerodha/begin", {"key": "a", "secret": "b"})[0], 404)
-        self.assertEqual(self.ask("GET", "/api/zerodha/callback?request_token=x")[0], 404)
+    def test_code_bundle_has_only_code(self):
+        names = zipfile.ZipFile(io.BytesIO(self.ask("GET", "/code.zip")[1])).namelist()
+        self.assertIn("stockx/app.py", names)
+        self.assertTrue(all(n.endswith(".py") and n.split("/")[0] in ("stockx", "my_strategies") for n in names))
 
-    def test_other_websites_are_refused(self):
-        self.assertEqual(self.ask("POST", "/api/kill", {}, Origin="https://evil.example")[0], 403)
+    def test_written_site_is_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle.write(Path(tmp))
+            for name in ("index.html", "code.zip", "browser.js", "worker.js", "app.js", "pyodide/pyodide.mjs"):
+                self.assertTrue(Path(tmp, name).is_file(), name)
+
+
+class InBrowser(unittest.TestCase):
+    def test_works_without_a_folder_or_broker(self):
+        app = App(store=MemoryStore())
+        code, state = app.answer("state", {})
+        self.assertEqual((code, state["online"], state["time"]), (200, True, "11:00"))
+        self.assertEqual(app.answer("zerodha", {}), (200, {"state": "online"}))
+        self.assertEqual(app.answer("zerodha/begin", body={"key": "a", "secret": "b"})[0], 404)
+        self.assertEqual(app.answer("kill", body={}), (200, {"ok": True}))
 
 
 class ZerodhaTests(unittest.TestCase):
