@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# Your saved rules, trades and broker codes. Never share this folder.
+data/
+.venv/
+.env

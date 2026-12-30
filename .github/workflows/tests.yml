@@ -1,0 +1,41 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -W error::SyntaxWarning -m unittest -v
+      - name: Start StockX and open the dashboard
+        shell: python
+        run: |
+          import json, subprocess, sys, time, urllib.request
+          p = subprocess.Popen([sys.executable, "run.py", "--no-browser"])
+          try:
+              for _ in range(40):
+                  time.sleep(0.5)
+                  try:
+                      state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state"))
+                      break
+                  except OSError:
+                      pass
+              else:
+                  sys.exit("StockX did not start")
+              js = urllib.request.urlopen("http://127.0.0.1:8000/app.js")
+              assert js.headers["Content-Type"].startswith("text/javascript"), js.headers["Content-Type"]
+              assert state["time"] == "11:00" and len(state["strategies"]) == 4, state
+          finally:
+              p.terminate()

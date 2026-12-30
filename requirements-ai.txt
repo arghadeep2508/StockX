@@ -1,0 +1,2 @@
+# Optional: lets Claude read ideas that StockX itself does not understand.
+anthropic>=2.25
